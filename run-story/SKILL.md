@@ -62,6 +62,16 @@ A guide's `Builder:` and `Tester:` lines win (`sonnet/low` → agent type `story
 
 The user asked for these models and efforts. Pick them through the agent type, never through the `model` or `effort` parameters: `<model>/<effort>` → `subagent_type: "story-worker-<model>-<effort>"` (for example `sonnet/low` → `story-worker-sonnet-low`). Each of these agents (installed from this repo's `agents/` folder into `~/.claude/agents/`) pins the exact model id and effort in its frontmatter, so nothing can fall back to the session's defaults. If the type is missing, stop and tell the user to install the agents.
 
+When the user explicitly selects Antigravity as builder, run [the Python launcher](scripts/run_agy_builder.py) from the phase worktree:
+
+```bash
+python -I ~/.claude/skills/run-story/scripts/run_agy_builder.py \
+  docs/stories/Story-002-Example 05 1 --model "$AGY_MODEL" --scratch "$SCRATCH" \
+  --start "Start with the manuscript aggregate in guide step 1."
+```
+
+Resolve `AGY_MODEL` with [delegate-agy](../delegate-agy/SKILL.md), or use a user-approved slug from `agy models` if the requested tier is unavailable. Use an existing scratch directory outside the worktree and run the launcher in the background. It writes the prompt, JSON result and stderr to a unique run directory and returns the builder's status line. Check that the expected files and `Build-Notes` changed, then launch the independent tester for mechanical verification. If headless edits are denied in the main checkout, use a named worktree outside the repo in the session's temporary directory; do not bypass permissions.
+
 ## 3. Where phases run
 
 - **One phase in flight:** its build and test agents run in the main working tree, on the story branch.
