@@ -72,6 +72,8 @@ python -I ~/.claude/skills/run-story/scripts/run_agy_builder.py \
 
 Resolve `AGY_MODEL` with [delegate-agy](../delegate-agy/SKILL.md), or use a user-approved slug from `agy models` if the requested tier is unavailable. Use an existing scratch directory outside the worktree and run the launcher in the background. It writes the prompt, JSON result and stderr to a unique run directory and returns the builder's status line. Check that the expected files and `Build-Notes` changed, then launch the independent tester for mechanical verification. If headless edits are denied in the main checkout, use a named worktree outside the repo in the session's temporary directory; do not bypass permissions.
 
+For code phases the builder must compile its changes before handoff. Set `COMPILE` to a narrow project build or focused test command that compiles the changed code (no `--no-build`). Generate matching permissions with `AGY_SETTINGS=$(python -I ~/.claude/skills/delegate-agy/scripts/agy_settings.py emit --extra "command($COMPILE)")`. Add `--compile "$COMPILE" --settings "$AGY_SETTINGS"` to the launcher. Antigravity fixes the command's failures and reruns it. The launcher reruns it before accepting `BUILD: done`; a failure stays with the builder. The tester still runs the phase checks and reviews behavior and architecture. Use edit-only mode for docs-only phases.
+
 ## 3. Where phases run
 
 - **One phase in flight:** its build and test agents run in the main working tree, on the story branch.
@@ -118,11 +120,19 @@ flowchart TD
 1. Before round 1, record the base: `git rev-parse HEAD` in the phase's working tree. Every round of the phase uses this same base.
 2. Start the **build agent** (prompt A) with the phase's `Builder:` model. Wait for its status line.
    - `BUILD: blocked` → ask the user (section 6). Don't start the tester.
-3. Start the **test agent** (prompt B) with the phase's `Tester:` model. Wait for its verdict line.
+3. Start the **test agent** (prompt B, with the [optional Ponytail review](#optional-ponytail-review)) with the phase's `Tester:` model. Wait for its verdict line.
    - `VERDICT: PASS` → do the light check (section 5), then commit.
    - `VERDICT: FAIL` after round 1 → start round 2: a new build agent with prompt A. It reads the fix list from `Phase-XX-Test-Result.md` itself, so don't paste it.
    - `VERDICT: FAIL` after round 2, or `VERDICT: BLOCKED` at any time → stop the loop and ask the user (section 6) with these options: another round with the builder one step up (`haiku` → `sonnet/low` → `sonnet/medium`), you take the phase over, or stop. Don't escalate on your own.
 4. Read only the agents' final lines. Open `Phase-XX-Test-Result.md` only when you need to brief the user about a FAIL or BLOCKED.
+
+### Optional Ponytail review
+
+Before the first tester launch, check once for `ponytail-review`. Use its instructions if already loaded; otherwise look it up and load it through the host's skill tool, or read its `SKILL.md` from an active project or user skill directory if the host has no skill tool. Do not install anything. This also applies in `--auto` and when resuming at verification.
+
+If available, give every tester the review instructions in Prompt B (inline for external workers that cannot load the skill). The tester reviews the phase diff and connected code alongside the normal checks, and records the assumed load, findings, verdict and any limits in `Phase-XX-Test-Result.md`. Each **Must fix** finding makes the phase FAIL and goes in the numbered fixes for the next build round. Other findings are advisory unless they independently fail a story requirement.
+
+If unavailable, leave the normal verdict rules in place and record `Ponytail review: skipped (skill unavailable)`. Story-specific requirements still apply.
 
 ### Handoff files
 
@@ -193,12 +203,15 @@ latest round in <story folder>/Phase-<XX>-Build-Notes.md.
 2. Read `git diff <base sha>` and `git status --porcelain` (new untracked files count too). For every review
    point in Verification, every Exit criterion, every CheckList item of this phase and every Unsure line
    in Build-Notes, decide ok or not ok and cite the evidence (file, test name, or line).
-   Also check these facts in the diff (no design judgement; the guide's review points carry that):
+    Also check these facts in the diff:
    assertions loosened or removed, tests that assert nothing, guide steps skipped, files changed that the
    guide doesn't name, a library or pattern the guide names that is not used, a new dependency the guide
    doesn't allow (the script prints NOTE dependency files changed), tests that reach a real model API or
    the network. Keep it short: one line per point, no essays.
-3. Verdict: PASS only if the script ends with MECHANICAL: PASS and every review line is ok.
+   <Apply the optional Ponytail review instructions supplied by the orchestrator. Report its
+   findings separately from the guide review. If unavailable, record the skip.>
+3. Verdict: PASS only if the script ends with MECHANICAL: PASS, every required review point is
+   satisfied, and the Ponytail review (when run) has no Must fix findings.
    BLOCKED if the phase hits a stop condition or needs a human decision. Otherwise FAIL.
 4. Overwrite <story folder>/Phase-<XX>-Test-Result.md (VERDICT, Round, script summary, Review, and on FAIL
    a numbered Fixes list; each fix: file, what is wrong with evidence, what to change).

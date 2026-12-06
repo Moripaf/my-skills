@@ -58,7 +58,7 @@ DEPS_FILE = re.compile(r"(^|/)(pyproject\.toml|requirements[^/]*\.(txt|in)|setup
                        r"|Pipfile(\.lock)?|package\.json|package-lock\.json|pnpm-lock\.yaml|yarn\.lock|bun\.lockb?"
                        r"|[^/]+\.csproj|Directory\.Packages\.props|packages\.lock\.json|go\.(mod|sum)|pom\.xml"
                        r"|build\.gradle(\.kts)?|composer\.(json|lock)|Cargo\.(toml|lock)|Gemfile(\.lock)?)$")
-ENV_FILE = re.compile(r"(^|/)\.env(\.(?!example$|sample$|template$|dist$)[^/]+)?$")
+ENV_FILE = re.compile(r"(^|/)\.env(\.(?!example$|bundled\.example$|sample$|template$|dist$)[^/]+)?$")
 WEIGHTS = re.compile(r"\.(pt|pth|ckpt|safetensors|onnx|gguf|h5|keras|tflite|mlmodel)$", re.I)
 MAX_BYTES = 5 * 1024 * 1024
 HUNK = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@")
