@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Mechanical checks for one story phase, run by the test agent. Works for any stack.
+"""Mechanical checks for one story phase, run by the verifier. Works for any stack.
 
 Usage: python -I verify_phase.py --base <sha> [--run build|test|lint <dir> "<cmd>"]... [--repo <root>] [--timeout 900]
 
@@ -9,6 +9,7 @@ Usage: python -I verify_phase.py --base <sha> [--run build|test|lint <dir> "<cmd
   lint   only issues on lines this phase added count; older issues are the repo's debt
 Python tools (pytest, ruff, mypy, pyright) run in the project's environment (uv, poetry or .venv)
 even when the command says plain `python -m` or `pytest`.
+Use `{repo}` for the active working tree root, e.g. `docker run -v {repo}:/w ...`.
 
 Also scans everything changed since <base> (commits, staged, unstaged and untracked files) for rule
 breaks: skipped or disabled tests, lint/type suppressions, migrations, deleted tests, secrets, .env
@@ -69,7 +70,7 @@ LINT_LINE = re.compile(r"^\s*(?:-->\s*)?(?P<f>[^\s:()][^:()]*?\.\w+)(?::(?P<l1>\
 SUMMARY = re.compile(r"\d+ (passed|failed)|Passed!|Failed!|^Tests?:|Tests run:|test result:|^(ok|FAIL)\s|^\s*\d+ (passing|failing)")
 FAILED = re.compile(r"^(FAILED|ERROR) \S+|^--- FAIL: \S+|^\s*Failed \S+|^\s*✕ |^\s*\d+\) |^FAIL\s+\S+")
 ERROR_LINE = re.compile(r"\berror\b|\bERROR\b|: E\d|\bFailed\b", re.I)
-SHELL_META = re.compile(r"[;&|<>`$]|\$\(")
+SHELL_META = re.compile(r"[;&|<>`$\r\n]")
 PY_TOOLS = {"pytest", "ruff", "mypy", "pyright"}
 
 problems = []
@@ -83,7 +84,7 @@ def git(repo, *args):
 def run(cwd, cmd, live=None):
     """Run cmd, streaming its output; lines matching `live` are printed the moment they appear so the
     caller can start on the first failure while the rest of the command is still running."""
-    p = subprocess.Popen(cmd, cwd=cwd, shell=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+    p = subprocess.Popen(cmd, cwd=cwd, shell=isinstance(cmd, str), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                          text=True, encoding="utf-8", errors="replace")
     timer = threading.Timer(timeout, p.kill)  # shortcut: on Windows a child of the shell can outlive the kill
     timer.start()
@@ -295,7 +296,8 @@ def main():
         print(f"unknown base commit: {args.base}")
         return 2
     for kind, d, cmd in args.run:
-        if kind not in ("build", "test", "lint") or SHELL_META.search(cmd) or not (repo / d).is_dir() \
+        if kind not in ("build", "test", "lint") or not cmd.strip() or SHELL_META.search(cmd) \
+                or not (repo / d).is_dir() or not (repo / d).resolve().is_relative_to(repo) \
                 or Path(d).is_absolute() or ".." in Path(d).parts:
             print(f"refusing --run {kind} {d} {cmd!r}: kind must be build/test/lint, the folder must be inside"
                   " the repo, and the command one plain command (no ; & | < > ` $)")
@@ -310,7 +312,11 @@ def main():
             label = given if d == "." else f"{d}: {given}"
             print(f"RUNNING {kind.upper()} `{label}` ...")
             live = {"build": ERROR_LINE, "test": FAILED, "lint": None}[kind]  # lint needs the diff filter first
-            code, out = run(cwd, in_env(cwd, given), live)
+            cmd = in_env(cwd, given)
+            if "{repo}" in given:
+                # Expand after splitting so spaces and shell syntax in the checkout path stay literal.
+                cmd = [word.replace("{repo}", str(repo)) for word in shlex.split(cmd)]
+            code, out = run(cwd, cmd, live)
             if kind == "build":
                 do_build(repo, cwd, label, out, code)
             elif kind == "lint":

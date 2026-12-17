@@ -1,6 +1,6 @@
 # Learning docs
 
-After each wave, a fresh **explainer** agent writes a document that teaches the developer what the wave built and why. The developer often vibe-codes: the agents did the work, so without this doc they can't explain their own system. The doc is a study note: short sentences, the decisions taken with the reason and what each one changes later, and the key ideas. It borrows VibeWise's way of teaching a concept and tying it to this project, without quizzes.
+After each checkpoint, the orchestrator or a docs-only builder writes a study note teaching the developer what was built and why. Use short sentences, the reasons for decisions and what each one changes later. Tie concepts to this project, without quizzes.
 
 **What decides a good doc is understanding, not length:** after one read the developer knows what happened, how it works and why it was built this way. There is no size target: many short sentences are fine, but each must carry a fact, a decision or a reason. Never pad and never cut what the reader needs. Nothing is left bare: every code block, command, table or diagram comes with its explanation.
 
@@ -15,12 +15,12 @@ All in `<story folder>/Learn/`:
 
 Settings come from `docs/stories/settings.md`: `Docs language` (`fa` or `en`), `Level` (default `Intermediate-Advanced`), and the `Explained concepts` list. `scripts/learn_doc.py` wraps the body in the house style (Mikhak font for Persian and English, colours, callouts; [style-header.html](style-header.html)), so the explainer never reads or writes CSS. `check_story.py` ignores `Learn/`.
 
-## Prompt C — explainer agent
+## Prompt C — learning doc
 
-Run it with `subagent_type: "story-worker-sonnet-medium"` (no `model` or `effort` parameters; the agent pins them), in the main working tree after the wave's merge and post-merge check. One agent per wave. It never edits code.
+Use the main working tree after integration and post-merge checks. Reuse the runtime role mapping. This task never edits code.
 
 ```
-You are the EXPLAINER for wave <N> of a story, in the repo at <absolute path of the main working tree>.
+Write the learning doc for wave <N> of a story, in the repo at <absolute path of the main working tree>.
 You write one teaching doc. Never edit code, tests, phase guides, CheckList or reports.
 Do not commit, switch branches, push or merge.
 
@@ -37,7 +37,7 @@ Read only what you need, in this order, and stop when you have enough:
 1. `git diff --stat <wave base sha>..HEAD`, then the diff of the files that matter (skip lock files,
    generated files and the story's own docs). Everything you say about the code comes from here.
 2. For each phase of this wave (<phase list>): its guide's Goal and Implementation sections, and
-   Phase-XX-Build-Notes.md and Phase-XX-Test-Result.md (both short).
+   Phase-XX-Execution-Report.md and, for builds, Phase-XX-Build-Notes.md and Phase-XX-Test-Result.md.
 3. The decisions and reused tools in <story folder>/PRD.md, or Plan.md when there is no PRD. Read only
    those sections.
 

@@ -13,7 +13,7 @@
 
 | Tier | When | Files |
 |---|---|---|
-| small | One module, no new schema or cutover, about 1–3 phases | `Prompt.md`, `Plan.md`, `CheckList.md`, phase guides |
+| small | One module, no new schema or cutover, 1–4 phases | `Prompt.md`, `Plan.md`, `CheckList.md`, phase guides |
 | large | New module, data or schema migration, cross-module contract changes, a cutover, or more than 4 phases | the above plus `PRD.md`; Phase 00 is a discovery/decisions phase (`Mode: interactive`); the last phase is a cutover/cleanup/docs phase (`Mode: interactive`, `Attended: yes`) |
 
 `Prompt.md` declares the tier on its own line right under the H1: `Tier: small` or `Tier: large`.
@@ -30,8 +30,8 @@ Tier: small | large
 ## How to run
 <one paragraph: what exists today, what the story changes>
 Read these first:
-1. `AGENTS.md` or `CLAUDE.md` … (numbered; story docs; module docs; last item is always every `Phase-XX-Execution-Report.md` in this folder)
-<run-one-phase rule; "follow the code, note the difference" rule>
+1. Applicable repository instructions … (numbered; story docs; module docs; last item is always every `Phase-XX-Execution-Report.md` in this folder)
+<run-one-phase rule; record minor differences, stop on contract changes>
 <report rule: what goes into Phase-XX-Execution-Report.md, then tick the CheckList>
 
 ## Fixed rules
@@ -87,8 +87,8 @@ One `## Phase NN` section per phase, then `## Every phase`.
 Mode: worker
 Depends on: none
 Attended: no
-Builder: sonnet/low
-Tester: haiku/medium
+Roles: orchestrator, builder, verifier
+Risk: normal
 
 ## Goal
 ## Implementation
@@ -97,38 +97,40 @@ Tester: haiku/medium
 ## Exit criteria
 ## Phase prompt
 
-> Run only Phase NN of Story NNN. <one or two sentences>. Write the phase report.
+> Run only Phase NN of Story NNN. <one or two sentences>.
 ```
 
 | Field | Values | Meaning |
 |---|---|---|
-| `Mode` | `worker`, `interactive` | `interactive`: the orchestrator runs it itself with the user (decisions, design, runbooks). `worker`: a worker agent runs it |
+| `Mode` | `worker`, `interactive` | `interactive`: the orchestrator settles decisions with the user before any code. `worker`: ready to build |
 | `Depends on` | `none` or `02, 03` | Phases that must be merged first |
 | `Attended` | `no`, `yes` | `yes`: never start without the user's go-ahead (production steps, maintainer work) |
-| `Builder` | `haiku/low`, `haiku/medium`, `haiku/high`, `sonnet/low`, `sonnet/medium`, `none` | Model and effort of the build agent, which writes the code and tests (also for the code part of an interactive phase); `none` only for an interactive phase with no code |
-| `Tester` | same values | Model and effort of the test agent, which checks the build read-only; `none` exactly when `Builder` is `none` |
+| `Roles` | `orchestrator, builder, verifier` or `orchestrator` | All three for every worker phase and any interactive phase with implementation. Orchestrator alone only for interactive decisions or maintainer steps without a build |
+| `Risk` | `low`, `normal`, `high` | Low: mechanical edits or docs. Normal: bounded feature or fix. High: security, data integrity, concurrency, cutover, cross-module contracts; spell out the failure mode and check in the guide |
 
-Older stories have a single `Worker:` line instead of `Builder:` / `Tester:`. `run-story` reads it as the builder, with a `haiku/medium` tester, and the checker only warns about it. New stories always use the two lines.
+These are responsibilities and risk, not model assignments. Only `run-story` maps roles to available models, tools and effort at execution time. Never put executor IDs, costs, agent names or launcher commands in the plan or guides. Application models required by the feature are separate.
+
+Legacy `Worker:` or paired `Builder:` / `Tester:` headers still validate with a warning. `none` (both for a pair) means orchestrator only; otherwise use all three roles. Ignore old pins and infer risk from the work. Never mix formats in one guide.
 
 ### Who reads which section
 
-A worker phase runs as a loop of two fresh agents (see `run-story`): a **build** agent writes code and tests, then a **test** agent verifies read-only and returns PASS or a fix list; on FAIL a new build agent fixes it. Neither agent carries memory between rounds and neither knows the design discussion, so each section must stand on its own:
+The orchestrator owns decisions, dispatch, integration and reporting. The builder implements and runs focused checks. The verifier checks the result without editing code or tests, returning PASS, actionable fixes or BLOCKED. Each step must work from disk without the design chat:
 
 | Section | Read by | Write it as |
 |---|---|---|
 | `Goal` | both | One or two sentences on the end state |
-| `Implementation` | builder | Numbered, concrete steps: which file, which type, which library and API to use, which pattern to apply and what goes where, which decision applies. A `sonnet/low` builder must be able to follow it without design judgement |
+| `Implementation` | builder | Scope, first action and numbered steps: which file, type, library, API, pattern and decision apply. No unresolved design choices |
 | `Tests` | builder | The tests to write: project, class, the behaviours each test proves |
-| `Verification` | tester | The exact commands, one per line as `` `<build|test|lint> <dir>: <command>` `` with the project folder and commands from `docs/stories/settings.md`, then 2–6 review points the tester can check from the diff alone, e.g. "a duplicate insert raises `OrderExists`", "nothing in `app/billing` imports `app.auth`", "no new dependency in the manifest" |
-| `Exit criteria` | tester | What must be true for PASS |
+| `Verification` | verifier | Required with a builder. Exact commands, one per line as `` `<build|test|lint> <dir>: <command>` `` from `docs/stories/settings.md`, then 2–6 review points backed by the diff or tests, e.g. "a duplicate insert raises `OrderExists`". For docs without commands specify manual evidence and still run the rule scan |
+| `Exit criteria` | verifier or orchestrator for decisions | What must be true for PASS, with evidence |
 
 Guides point at real files ("roughly where"), not line numbers. They never contain run output. `run-story` writes these files next to each guide:
 
 | File | Written by | Content |
 |---|---|---|
-| `Phase-NN-Build-Notes.md` | build agent, one `## Round N` block appended per round | files changed, what was done, what the builder was unsure of |
-| `Phase-NN-Test-Result.md` | test agent, overwritten each round | `VERDICT: PASS`, `FAIL` or `BLOCKED`, the `verify_phase.py` summary, a numbered fix list |
-| `Phase-NN-Execution-Report.md` | test agent on PASS (the orchestrator for interactive phases) | the phase report described in `Prompt.md` |
-| `Learn/Wave-N.md`, `Learn/Overview.md` | explainer agent after each wave / the last wave | learning docs for the developer, in the settings' docs language; outside the contract, `check_story.py` ignores `Learn/` |
+| `Phase-NN-Build-Notes.md` | builder, one `## Round N` block appended per round | base commit, status, changed files, focused checks, fixes, uncertainties and migrations |
+| `Phase-NN-Test-Result.md` | verifier, overwritten each round | `VERDICT: PASS`, `FAIL` or `BLOCKED`, round, base, `verify_phase.py` summary, review evidence, numbered fixes on FAIL |
+| `Phase-NN-Execution-Report.md` | orchestrator after acceptance | the phase report described in `Prompt.md` |
+| `Learn/Wave-N.md`, `Learn/Overview.md` | orchestrator or a docs-only builder after each checkpoint / the last checkpoint | learning docs in the settings' docs language; outside the contract, `check_story.py` ignores `Learn/` |
 
 `docs/stories/settings.md` (shared by all stories) holds the docs language, the developer's level, `Learning mode: on|off`, the projects with their build/test/lint commands, and the concepts the learning docs already explained.

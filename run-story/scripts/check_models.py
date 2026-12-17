@@ -1,10 +1,10 @@
-"""Check that every agent of one run-story session ran on the model and effort it was meant to.
+"""Optional Claude Code transcript audit for explicitly pinned worker profiles.
 
 Reads the session transcript and its subagent transcripts under ~/.claude/projects/. An agent started
 with subagent_type "story-worker-<model>-<effort>" must show claude-<model>-5-5 and that effort.
 Any other agent type is listed so a fallback to session defaults is visible.
 
-Usage: check_models.py --session <session id> [--repo <working tree>] [--orchestrator claude-opus-5-5/medium]
+Usage: check_models.py --session <session id> [--repo <working tree>] [--orchestrator model/effort]
 Exit code 1 when anything does not match.
 """
 import argparse
@@ -48,7 +48,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--session", required=True)
     ap.add_argument("--repo", default=".")
-    ap.add_argument("--orchestrator", default="claude-opus-5-5/medium", help="expected model/effort of the session")
+    ap.add_argument("--orchestrator", help="expected model/effort of the session, if explicitly set")
     a = ap.parse_args()
 
     base = project_dir(a.repo)
@@ -58,11 +58,14 @@ def main():
         return 0
 
     bad = []
-    want_m, want_e = a.orchestrator.split("/")
     models, efforts, _ = seen(main_file)
     line = f"orchestrator: {','.join(sorted(models)) or '?'} / {','.join(sorted(efforts)) or '?'}"
-    if models != {want_m} or efforts != {want_e}:
-        bad.append(line + f"  (want {a.orchestrator})")
+    if a.orchestrator:
+        want_m, sep, want_e = a.orchestrator.rpartition("/")
+        if not sep or not want_m or not want_e:
+            ap.error("--orchestrator must be model/effort")
+        if models != {want_m} or efforts != {want_e}:
+            bad.append(line + f"  (want {a.orchestrator})")
     print(line)
 
     calls = []  # (subagent_type, prompt)
@@ -79,10 +82,10 @@ def main():
         kind = next((t for t, p in calls if p and prompt.startswith(p[:120])), "?")
         got = f"{','.join(sorted(models)) or '?'} / {','.join(sorted(efforts)) or '-'}"
         hit = re.fullmatch(r"story-worker-(haiku|sonnet)-(low|medium|high)", kind)
-        if hit:
-            ok = models == {f"claude-{hit[1]}-5-5"} and efforts == {hit[2]}
-        else:
-            ok = kind == "Explore"  # read-only fact-finders may stay on their own defaults
+        if not hit:
+            print(f"info {kind}: {got} (no pinned profile)")
+            continue
+        ok = models == {f"claude-{hit[1]}-5-5"} and efforts == {hit[2]}
         print(f"{'ok  ' if ok else 'BAD '} {kind}: {got}")
         if not ok:
             bad.append(f"{kind}: {got}")

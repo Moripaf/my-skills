@@ -11,7 +11,7 @@ from pathlib import Path
 
 PHASE_FILE = re.compile(r"^Phase-(\d\d)-(?!(?:Execution-Report|Build-Notes|Test-Result)\.md$)[A-Za-z0-9-]+\.md$")
 FOLDER = re.compile(r"^Story-(\d{3})-[A-Za-z0-9-]+$")
-MODELS = {"haiku/low", "haiku/medium", "haiku/high", "sonnet/low", "sonnet/medium", "none"}
+TEAM = "orchestrator, builder, verifier"
 HEADER_VALUES = {
     "Mode": {"worker", "interactive"},
     "Attended": {"no", "yes"},
@@ -62,10 +62,17 @@ def parse_phase(path, story_no):
     if not lines or not h1.match(lines[0]):
         err(name, f"first line must be '# Story {story_no} / Phase {no} — Title'")
     header = {}
-    for line in lines[1:14]:
-        m = re.match(r"^(Mode|Depends on|Attended|Worker|Builder|Tester):\s*(.+?)\s*$", line)
+    for line in lines[1:]:
+        if line.startswith("## "):
+            break
+        m = re.match(r"^(Mode|Depends on|Attended|Roles|Risk|Worker|Builder|Tester|Verifier|Orchestrator|Model):\s*(.*?)\s*$", line)
         if m:
+            if m.group(1) in header:
+                err(name, f"duplicate header '{m.group(1)}:'")
             header[m.group(1)] = m.group(2)
+    for field in ("Verifier", "Orchestrator", "Model"):
+        if field in header:
+            err(name, f"unexpected '{field}:'; use 'Roles:', run-story selects models")
     for field, allowed in HEADER_VALUES.items():
         if field not in header:
             err(name, f"missing header line '{field}:'")
@@ -81,40 +88,41 @@ def parse_phase(path, story_no):
                 err(name, f"bad dependency '{d}' (use two digits, comma separated, or 'none')")
             else:
                 deps.add(d)
-    legacy = "Builder" not in header and "Tester" not in header and "Worker" in header
+    legacy = {"Worker", "Builder", "Tester"} & header.keys()
     if legacy:
-        warn(name, "legacy 'Worker:' line; new stories use 'Builder:' and 'Tester:'")
-        builder = header["Worker"]
-        if builder not in MODELS:
-            err(name, f"'Worker: {builder}' is not one of {sorted(MODELS)}")
-    elif "Builder" not in header and "Tester" not in header:
-        err(name, "missing header lines 'Builder:' and 'Tester:'")
-        builder = None
+        if "Roles" in header or "Risk" in header or legacy not in ({"Worker"}, {"Builder", "Tester"}):
+            err(name, "use 'Roles:' and 'Risk:', or one complete legacy header format, never a mix")
+        for field in sorted(legacy):
+            if not re.fullmatch(r"none|[\w.-]+/(low|medium|high)", header[field]):
+                err(name, f"invalid legacy '{field}:' (expected model/effort or none)")
+        if len({header[field] == "none" for field in legacy}) > 1:
+            err(name, "legacy Builder and Tester must agree on 'none'")
+        needs_verification = all(header[field] != "none" for field in legacy)
+        warn(name, "legacy model hints ignored; new guides use 'Roles:' and 'Risk:'")
     else:
-        for field in ("Builder", "Tester"):
-            if field not in header:
-                err(name, f"missing header line '{field}:'")
-            elif header[field] not in MODELS:
-                err(name, f"'{field}: {header[field]}' is not one of {sorted(MODELS)}")
-        builder = header.get("Builder")
-        if (builder == "none") != (header.get("Tester") == "none"):
-            err(name, "'Builder:' and 'Tester:' must both be 'none' or both name a model")
-    if builder == "none" and header.get("Mode") == "worker":
-        err(name, "a worker phase needs a builder model, not 'none'")
+        if header.get("Roles") not in ("orchestrator", TEAM):
+            err(name, f"expected 'Roles: {TEAM}' or 'Roles: orchestrator'")
+        if header.get("Risk") not in ("low", "normal", "high"):
+            err(name, "expected 'Risk: low', 'Risk: normal' or 'Risk: high'")
+        needs_verification = header.get("Roles") == TEAM
+    if not needs_verification and header.get("Mode") == "worker":
+        err(name, "a worker phase needs both builder and verifier")
     found = [m.group(1) for m in re.finditer(r"^## (.+?)\s*$", text, re.M)]
-    required = [s for s in SECTIONS if s != "Verification" or "Builder" in header and builder != "none"]
+    required = [s for s in SECTIONS if s != "Verification" or needs_verification and "Worker" not in header]
     for s in required:
         if s not in found:
             err(name, f"missing section '## {s}'")
-    if legacy and builder != "none" and "Verification" not in found:
-        warn(name, "no '## Verification' section for the test agent")
+    if "Worker" in header and needs_verification and "Verification" not in found:
+        warn(name, "no '## Verification' section for the verifier")
     expected = [s for s in SECTIONS if s in found]
     if [s for s in found if s in SECTIONS] != expected:
         err(name, f"sections must appear in order: {', '.join(SECTIONS)}")
-    if builder not in (None, "none") and "Verification" in found:
+    if needs_verification and "Verification" in found:
         body = re.search(r"^## Verification\s*$(.*?)(?=^## |\Z)", text, re.M | re.S).group(1)
         if not re.search(r"`(build|test|lint) [^`:]+: [^`]+`", body):
             warn(name, "'## Verification' has no `<build|test|lint> <dir>: <command>` line for verify_phase.py")
+        if re.search(r"""(?:-v\s*|--volume[= ]|(?:src|source)=)["']?(?:[A-Za-z]:)?[/\\]""", body):
+            warn(name, "check absolute container mount; use {repo} for the current worktree")
     if not re.search(rf"^> Run only Phase {no} of Story {story_no}\b", text, re.M):
         err(name, f"phase prompt must start with '> Run only Phase {no} of Story {story_no}'")
     return no, header, deps, text

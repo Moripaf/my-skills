@@ -1,6 +1,6 @@
 ---
 name: story-worker-sonnet-low
-description: run-story worker step (build, test or explainer) pinned to claude-sonnet-5-5 with low effort. Used by run-story when a phase header says sonnet/low.
+description: Optional Claude Code profile for a builder or verifier step when run-story selects this model and effort at runtime.
 model: claude-sonnet-5-5
 effort: low
 tools: Read, Edit, Write, Bash, Glob, Grep

@@ -1,41 +1,46 @@
 #!/usr/bin/env bash
-# Unattended run-story: one fresh `claude -p` per wave. No /clear needed, every wave starts with an empty context.
-# Usage (from the project root, in Git Bash):  bash run-story-auto.sh 001 [max_waves]
-# State lives in git and in docs/stories/Story-NNN-*/ (Build-Notes, Test-Result, CheckList), so a new call resumes where the last one stopped.
-# Needs the story-worker-* agents in ~/.claude/agents/ (copied from this repo's agents/ folder).
-set -u
-STORY="${1:?story number, e.g. 001}"
-MAX="${2:-10}"
-ORCH_MODEL="claude-opus-5-5"
-ORCH_EFFORT="medium"
-SKILLS="$HOME/.claude/skills"
-LOG="docs/stories/run-$STORY.log"
+# From the project root: bash run-story-auto.sh 001 [max_checkpoints]
+# STORY_RUNNER is an optional executable accepting one prompt argument and returning plain text.
+set -euo pipefail
+story="${1:?story number, e.g. 001}"
+max="${2:-10}"
+[[ $story =~ ^[0-9]{3}$ && $max =~ ^[1-9][0-9]*$ ]] || { echo "Expected NNN [positive limit]" >&2; exit 2; }
+skills="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+log="docs/stories/run-$story.log"
+prompt="Read $skills/run-story/SKILL.md and follow it with the arguments: $story --auto"
+scratch=$(mktemp -d)
+trap 'rm -rf "$scratch"' EXIT
 
-for i in $(seq 1 "$MAX"); do
-  PROMPT="Read $SKILLS/run-story/SKILL.md and follow it with the arguments: $STORY --auto"
-
-  # --strict-mcp-config with no --mcp-config: no MCP servers, so every agent starts without their tool schemas.
-  "${CLAUDE_BIN:-claude}" -p "$PROMPT" \
-    --model "$ORCH_MODEL" --effort "$ORCH_EFFORT" --strict-mcp-config \
-    --permission-mode acceptEdits \
-    --allowedTools "Bash Edit Write Read Glob Grep Agent" \
-    --output-format json --max-turns 400 < /dev/null > ".wave.json" 2> ".wave.err"
-
-  SESSION=$(python - <<'PY'
+for ((i=0; i<max; i++)); do
+  if [[ -n ${STORY_RUNNER:-} ]]; then
+    "$STORY_RUNNER" "$prompt" </dev/null >"$scratch/reply"
+  else
+    # Default adapter: inherit the CLI's configured session model and effort.
+    "${CLAUDE_BIN:-claude}" -p "$prompt" --strict-mcp-config \
+      --permission-mode acceptEdits --allowedTools "Bash Edit Write Read Glob Grep Agent" \
+      --output-format json --max-turns 400 </dev/null >"$scratch/wave.json"
+    session=$(python -I - "$scratch" <<'PY'
 import json
-d = json.load(open(".wave.json", encoding="utf-8"))
-with open("docs/stories/run.tmp", "w", encoding="utf-8") as f:
-    f.write(f"turns={d.get('num_turns')} cost=${d.get('total_cost_usd') or 0:.2f} error={d.get('is_error')}\n")
-    f.write(str(d.get("result"))[-600:] + "\n")
-print(d.get("session_id", ""))
+import sys
+from pathlib import Path
+root = Path(sys.argv[1])
+d = json.loads((root / "wave.json").read_text(encoding="utf-8"))
+if d.get("is_error"):
+    sys.exit(d.get("result") or "Runner failed")
+summary = f"turns={d.get('num_turns')} cost=${d.get('total_cost_usd') or 0:.2f}"
+(root / "reply").write_text(f"{summary}\n{d['result'].strip()}\n", encoding="utf-8")
+print(d.get("session_id") or "")
 PY
 )
-  { cat docs/stories/run.tmp; python -I "$SKILLS/run-story/scripts/check_models.py" --session "$SESSION" \
-      --orchestrator "$ORCH_MODEL/$ORCH_EFFORT"; } >> "$LOG"
-  rm -f docs/stories/run.tmp
-  tail -n 8 "$LOG"
-
-  if grep -q "ALL WAVES DONE" .wave.json; then echo "finished"; break; fi
-  if grep -q "NEEDS USER" .wave.json || grep -q '"is_error": *true' .wave.json; then echo "stopped: read $LOG and NEEDS-USER.md"; break; fi
+    if [[ -n $session ]]; then
+      python -I "$skills/run-story/scripts/check_models.py" --session "$session" >>"$log" || echo "Check model audit in $log" >&2
+    fi
+  fi
+  tail -n 10 "$scratch/reply" | tee -a "$log"
+  case "$(tail -n 1 "$scratch/reply" | tr -d '\r')" in
+    "ALL WAVES DONE") break ;;
+    "NEEDS USER") echo "stopped: read $log and NEEDS-USER.md"; break ;;
+    "WAVE DONE") ;;
+    *) echo "Missing final run-story status; see $log" >&2; exit 1 ;;
+  esac
 done
-rm -f .wave.json .wave.err

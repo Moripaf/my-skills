@@ -8,15 +8,15 @@ Tier: {{small|large}}
 
 Read these first:
 
-1. `{{AGENTS.md|CLAUDE.md}}` at the repo root, especially {{the sections that matter}}.
+1. {{Applicable repository instructions and the sections that matter.}}
 2. {{Large: [PRD](PRD.md) for scope and decisions, }}[Plan](Plan.md) for phase order{{, the shared recipes}} and the stop conditions, [CheckList](CheckList.md) for status.
 3. {{The docs and the main modules this story touches, e.g. `docs/api.md`, `src/<pkg>/<module>.py`.}}
 4. {{Any earlier story or code that is the pattern to copy.}}
 5. Every `Phase-XX-Execution-Report.md` already in this folder. You start with no memory of earlier phases, and these reports are the only record of what they did.
 
-Run only the phase you are asked to run. The phase guides point at roughly where the code is, not exact lines. If the code disagrees with a guide, follow the code and note the difference in the phase report.
+Run only the phase and role you are assigned. Follow existing code for minor differences and record them. Stop if a discrepancy changes scope, an approved contract or a fixed rule.
 
-At the end of each phase, write a short `Phase-XX-Execution-Report.md` in this folder: files changed, {{story-specific items}}, tests and results, model changes that need a migration, deviations from the guide, and open items. Then tick the [CheckList](CheckList.md).
+After verification passes (or decisions are approved for an interactive phase), the orchestrator writes a short `Phase-XX-Execution-Report.md` in this folder: files changed, {{story-specific items}}, tests and results, model changes that need a migration, deviations from the guide, and open items. Then the orchestrator ticks the [CheckList](CheckList.md) with evidence.
 
 ## Fixed rules
 

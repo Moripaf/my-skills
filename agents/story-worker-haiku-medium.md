@@ -1,6 +1,6 @@
 ---
 name: story-worker-haiku-medium
-description: run-story worker step (build, test or explainer) pinned to claude-haiku-5-5 with medium effort. Used by run-story when a phase header says haiku/medium.
+description: Optional Claude Code profile for a builder or verifier step when run-story selects this model and effort at runtime.
 model: claude-haiku-5-5
 effort: medium
 tools: Read, Edit, Write, Bash, Glob, Grep

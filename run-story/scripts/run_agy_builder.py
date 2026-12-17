@@ -26,7 +26,7 @@ def main():
     if bool(args.compile) != bool(args.settings):
         parser.error("--compile and --settings must be provided together")
 
-    compile_step = "Do not run shell commands. Record that compilation is deferred to the independent tester."
+    compile_step = "Do not run shell commands. Record that compilation is deferred to the verifier."
     agy_settings = []
     if args.compile:
         try:
@@ -68,7 +68,7 @@ def main():
     if args.round > 1:
         job = (f"Read {story}/Phase-{phase}-Test-Result.md and prior Build-Notes. "
                "Do only the numbered fixes for this round.")
-    prompt = f"""You are the BUILD worker for Phase {phase}, round {args.round}.
+    prompt = f"""You are the builder for Phase {phase}, round {args.round}.
 Work only in {root}, on branch {branch}, at base {base}. Use built-in file tools.
 Do not stage, commit, push, merge, or switch branches.
 
@@ -82,10 +82,11 @@ an approved contract or crosses an architecture boundary. Do not generate or app
 add unapproved dependencies, weaken or skip tests, add suppressions, or write secrets. Tests use
 fakes unless the guide requires a tagged disposable fixture; never contact live services.
 {compile_step}
-Full phase verification belongs to the independent tester. Do not tick CheckList or write the execution report.
+Full phase verification belongs to the verifier. Do not tick CheckList or write the execution report.
 
 Append a `## Round {args.round}` block to {story}/Phase-{phase}-Build-Notes.md with
-Files:, Done:, Fixes:, Unsure:, and Migrations needed:. List all changed paths. Return exactly one line:
+Base: {base}, Status: done or blocked, Files:, Done:, Checks:, Fixes:, Unsure:, and Migrations needed:.
+Use one field per line. List all changed paths. Return exactly one line:
 `BUILD: done — <summary>` or `BUILD: blocked — <specific question>`.
 """
 
